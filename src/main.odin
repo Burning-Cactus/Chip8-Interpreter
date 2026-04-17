@@ -29,19 +29,15 @@ main :: proc() {
 	defer os.close(log)
 
 	chip8 := Interpreter{}
-	chip8.pc = 512
-	fontMem := chip8.memory[80:160]
-	setFonts(fontMem)
-	appMem := chip8.memory[512:]
-	ok := loadProgram(appMem)
+	ok := initChip8(&chip8)
 	if !ok do os.exit(1)
 
-	memDump, err2 := os.create("output/appMem.txt")
-	if err2 != 0 {
-		os.exit(1)
-	}
-	fmt.fprintf(memDump, "%x\n", appMem)
-	os.close(memDump)
+	//memDump, err2 := os.create("output/appMem.txt")
+	//if err2 != 0 {
+		//os.exit(1)
+	//}
+	//fmt.fprintf(memDump, "%x\n", appMem)
+	//os.close(memDump)
 
 	// Execute 700 instructions per second
 	speed := 700
@@ -59,109 +55,7 @@ main :: proc() {
 
 	running: bool = true
 	for running && !rl.WindowShouldClose() {
-		// Fetch the instruction
-		instr := chip8.memory[chip8.pc:chip8.pc+2]
-		chip8.pc += 2
-
-		opcode := instr[0] >> 4
-		r0 := instr[0] & 0xF
-		r1 := instr[1] >> 4
-		n := instr[1] & 0xF // The last 4 bits
-		nn := instr[1]
-		nnn := (u16(r0) << 8) + u16(nn)
-
-		//fmt.printf("Instruction: %x Opcode: %x\n", instr, opcode)
-
-		switch opcode {
-		case 0: 
-			switch nnn {
-			case 0x0E0:
-				// Clear display
-				for i in 0..<displaySize.x*displaySize.y {
-					chip8.display[i] = 0
-				}
-			case 0x0EE: // Return
-				chip8.sp -= 1
-				chip8.pc = chip8.stack[chip8.sp]
-			}
-		case 0x1: // Jump
-			chip8.pc = nnn
-		case 0x2: // Call subroutine
-			chip8.stack[chip8.sp] = chip8.pc
-			chip8.sp += 1
-		case 0x3: // Skip if equal
-			if chip8.registers[r0] == nn do chip8.pc += 2
-		case 0x4: // Skip if not equal
-			if chip8.registers[r0] != nn do chip8.pc += 2
-		case 0x5: // Skip if register values equal
-			if chip8.registers[r0] == chip8.registers[r1] do chip8.pc += 2
-		case 0x9: // Skip if not equal
-			if chip8.registers[r0] != chip8.registers[r1] do chip8.pc += 2
-		case 0x6: // Load immediate
-			chip8.registers[r0] = nn
-		case 0x7: // Add immediate
-			chip8.registers[r0] += nn
-		case 0x8: // Logical instructions
-			v0 := chip8.registers[r0]
-			v1 := chip8.registers[r1]
-			switch n {
-			case 0:
-				v0 = v1
-			case 1:
-				v0 |= v1
-			case 2:
-				v0 &= v1
-			case 3:
-				v0 ~= v1
-			case 4:
-				v0 += v1
-			case 5:
-				v0 = v0 - v1
-			case 7:
-				v0 = v1 - v0
-			case 6:
-				chip8.registers[15] = v1 & 1
-				v0 = v1 >> 1
-			case 0xE:
-				chip8.registers[15] = v1 & 0x80
-				v0 = v1 << 1
-			}
-			chip8.registers[r0] = v0
-		case 0xA: // Load to index register
-			// Limit the index register to 12 bits to prevent a memory overflow.
-			chip8.i = nnn & 0xFFF
-			//fmt.fprintf(log, "Index reloaded: %d\n", nnn)
-		case 0xD: // Draw a sprite
-			// The starting coordinates of the sprite can wrap.
-			// However, the rest of the sprite must be clipped.
-			x := u32(chip8.registers[r0]) % displaySize.x
-			y := u32(chip8.registers[r1]) % displaySize.y
-			lengthY := u32(n)
-			if y + lengthY > displaySize.y do lengthY = displaySize.y - y
-			lengthX: u32 = 8
-			if lengthX > displaySize.x do lengthX = displaySize.x - x
-
-			chip8.registers[15] = 0
-			for j in 0..<lengthY {
-				row := chip8.memory[chip8.i + u16(j)]
-				for i in 0..<lengthX {
-					bit := row >> (7 - (i)) & 1
-					if bit == 0 do continue
-					// Flip the pixel if the sprite draws to it.
-					idx := (y + j) * displaySize.x + (x + i)
-					value := chip8.display[idx]
-					if value == 0 do value = 0xFFFFFFFF
-					else {
-						value = 0
-						// If the pixel is set to 0, set the flag register to 1.
-						chip8.registers[15] = 1
-					}
-					chip8.display[idx] = value
-				}
-			}
-		case:
-			fmt.printf("Unknown instruction! Opcode: %x\n", opcode)
-		}
+		consumeInstruction(&chip8)
 		rl.UpdateTexture(screenTex, raw_data(&(chip8.display)))
 
 		rl.BeginDrawing()
@@ -171,11 +65,127 @@ main :: proc() {
 	rl.CloseWindow()
 }
 
+consumeInstruction :: proc(chip8: ^Interpreter) {
+	// Fetch the instruction
+	instr := chip8.memory[chip8.pc:chip8.pc+2]
+	chip8.pc += 2
+
+	opcode := instr[0] >> 4
+	r0 := instr[0] & 0xF
+	r1 := instr[1] >> 4
+	n := instr[1] & 0xF // The last 4 bits
+	nn := instr[1]
+	nnn := (u16(r0) << 8) + u16(nn)
+
+	//fmt.printf("Instruction: %x Opcode: %x\n", instr, opcode)
+
+	switch opcode {
+	case 0: 
+		switch nnn {
+		case 0x0E0:
+			// Clear display
+			for i in 0..<displaySize.x*displaySize.y {
+				chip8.display[i] = 0
+			}
+		case 0x0EE: // Return
+			chip8.sp -= 1
+			chip8.pc = chip8.stack[chip8.sp]
+		}
+	case 0x1: // Jump
+		chip8.pc = nnn
+	case 0x2: // Call subroutine
+		chip8.stack[chip8.sp] = chip8.pc
+		chip8.sp += 1
+	case 0x3: // Skip if equal
+		if chip8.registers[r0] == nn do chip8.pc += 2
+	case 0x4: // Skip if not equal
+		if chip8.registers[r0] != nn do chip8.pc += 2
+	case 0x5: // Skip if register values equal
+		if chip8.registers[r0] == chip8.registers[r1] do chip8.pc += 2
+	case 0x9: // Skip if not equal
+		if chip8.registers[r0] != chip8.registers[r1] do chip8.pc += 2
+	case 0x6: // Load immediate
+		chip8.registers[r0] = nn
+	case 0x7: // Add immediate
+		chip8.registers[r0] += nn
+	case 0x8: // Logical instructions
+		v0 := chip8.registers[r0]
+		v1 := chip8.registers[r1]
+		switch n {
+		case 0:
+			v0 = v1
+		case 1:
+			v0 |= v1
+		case 2:
+			v0 &= v1
+		case 3:
+			v0 ~= v1
+		case 4:
+			v0 += v1
+		case 5:
+			v0 = v0 - v1
+		case 7:
+			v0 = v1 - v0
+		case 6:
+			chip8.registers[15] = v1 & 1
+			v0 = v1 >> 1
+		case 0xE:
+			chip8.registers[15] = v1 & 0x80
+			v0 = v1 << 1
+		}
+		chip8.registers[r0] = v0
+	case 0xA: // Load to index register
+		// Limit the index register to 12 bits to prevent a memory overflow.
+		chip8.i = nnn & 0xFFF
+		//fmt.fprintf(log, "Index reloaded: %d\n", nnn)
+	case 0xD: // Draw a sprite
+		// The starting coordinates of the sprite can wrap.
+		// However, the rest of the sprite must be clipped.
+		x := u32(chip8.registers[r0]) % displaySize.x
+		y := u32(chip8.registers[r1]) % displaySize.y
+		lengthY := u32(n)
+		if y + lengthY > displaySize.y do lengthY = displaySize.y - y
+		lengthX: u32 = 8
+		if lengthX > displaySize.x do lengthX = displaySize.x - x
+
+		chip8.registers[15] = 0
+		for j in 0..<lengthY {
+			row := chip8.memory[chip8.i + u16(j)]
+			for i in 0..<lengthX {
+				bit := row >> (7 - (i)) & 1
+				if bit == 0 do continue
+				// Flip the pixel if the sprite draws to it.
+				idx := (y + j) * displaySize.x + (x + i)
+				value := chip8.display[idx]
+				if value == 0 do value = 0xFFFFFFFF
+				else {
+					value = 0
+					// If the pixel is set to 0, set the flag register to 1.
+					chip8.registers[15] = 1
+				}
+				chip8.display[idx] = value
+			}
+		}
+	case:
+		fmt.printf("Unknown instruction! Opcode: %x\n", opcode)
+	}
+}
+
+// Return false for failure
+initChip8 :: proc(chip8: ^Interpreter) -> bool {
+	chip8.pc = 512
+	fontMem := chip8.memory[80:160]
+	setFonts(fontMem)
+	appMem := chip8.memory[512:]
+	ok := loadProgram(appMem)
+	return ok
+}
+
 // Pass a slice of memory to read the program into.
 loadProgram :: proc(appSlice: []u8) -> bool {
 	data, err := os.read_entire_file_from_path("apps/IBM Logo.ch8", context.allocator)
 	defer delete(data, context.allocator)
-	if err != 0{
+	if err != 0 {
 		fmt.printf("Failed to read file.")
 		return false
 	}
