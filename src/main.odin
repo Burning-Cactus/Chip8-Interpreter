@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import rand "core:math/rand"
 
 import rl "vendor:raylib"
 
@@ -138,6 +139,13 @@ consumeInstruction :: proc(chip8: ^Interpreter) {
 		// Limit the index register to 12 bits to prevent a memory overflow.
 		chip8.i = nnn & 0xFFF
 		//fmt.fprintf(log, "Index reloaded: %d\n", nnn)
+	case 0xB: // Jump with offset
+		// This instruction changes on later architectures (CHIP-48 and SUPER-CHIP)
+		v0 := chip8.registers[r0]
+		chip8.pc = nnn + u16(v0)
+	case 0xC: // Random
+		r := rand.uint32()
+		chip8.registers[r0] = u8(r & u32(nn))
 	case 0xD: // Draw a sprite
 		// The starting coordinates of the sprite can wrap.
 		// However, the rest of the sprite must be clipped.
@@ -164,6 +172,42 @@ consumeInstruction :: proc(chip8: ^Interpreter) {
 					chip8.registers[15] = 1
 				}
 				chip8.display[idx] = value
+			}
+		}
+	case 0xE:
+		if nn == 0x9E {
+			// KEYBOARD INPUT TODO
+		} else if nn == 0xA1 {
+			// KEYBOARD INPUT
+		}
+	case 0xF:
+		v0 := chip8.registers[r0]
+		switch nn {
+		case 0x07:
+			chip8.registers[r0] = chip8.delayTimer
+		case 0x15:
+			chip8.delayTimer = v0
+		case 0x18:
+			chip8.soundTimer = v0
+		case 0x1E:
+			// This instruction is different on COSMAC and Amiga. We'll do it the Amiga way.
+			idx := chip8.i + u16(v0)
+			chip8.i = idx & 0xFFF
+			// If value in r0 is greater than 0xFFF, set flag to 1.
+			if idx != chip8.i do chip8.registers[15] = 1
+		case 0x0A: // Wait for key press
+			chip8.pc -= 2 // TODO
+		case 0x29: // Load font char
+			chip8.i = 80 + u16(v0)
+		case 0x33: // Convert binary to decimal and store in memory at index i
+		case 0x55: // Store data
+			// On older versions of Chip-8, each iteration would increment I instead of using arithmetic.
+			for idx in 0..=r0 {
+				chip8.memory[chip8.i + u16(idx)] = chip8.registers[idx]
+			}
+		case 0x65: // Load data
+			for idx in 0..=r0 {
+				chip8.memory[chip8.i + u16(idx)] = chip8.registers[idx]
 			}
 		}
 	case:
