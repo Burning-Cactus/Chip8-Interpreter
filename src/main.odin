@@ -175,10 +175,11 @@ consumeInstruction :: proc(chip8: ^Interpreter) {
 			}
 		}
 	case 0xE:
+		v0 := chip8.registers[r0]
 		if nn == 0x9E {
-			// KEYBOARD INPUT TODO
+			if isKeyDown(v0) do chip8.pc += 2
 		} else if nn == 0xA1 {
-			// KEYBOARD INPUT
+			if !isKeyDown(v0) do chip8.pc += 2
 		}
 	case 0xF:
 		v0 := chip8.registers[r0]
@@ -196,10 +197,17 @@ consumeInstruction :: proc(chip8: ^Interpreter) {
 			// If value in r0 is greater than 0xFFF, set flag to 1.
 			if idx != chip8.i do chip8.registers[15] = 1
 		case 0x0A: // Wait for key press
-			chip8.pc -= 2 // TODO
+			keyPress := getInput()
+			// This instruction blocks until a key is pressed.
+			if keyPress == -1 do chip8.pc -= 2
+			else do chip8.registers[r0] = u8(keyPress)
 		case 0x29: // Load font char
 			chip8.i = 80 + u16(v0)
 		case 0x33: // Convert binary to decimal and store in memory at index i
+			firstDigit: u16 = u16(v0) / 100
+			secondDigit: u16 = u16(v0 / 10) % 10
+			thirdDigit: u16 = u16(v0) % 10
+			chip8.i = (firstDigit << 8) + (secondDigit << 4) + thirdDigit
 		case 0x55: // Store data
 			// On older versions of Chip-8, each iteration would increment I instead of using arithmetic.
 			for idx in 0..=r0 {
@@ -213,6 +221,26 @@ consumeInstruction :: proc(chip8: ^Interpreter) {
 	case:
 		fmt.printf("Unknown instruction! Opcode: %x\n", opcode)
 	}
+}
+
+
+// Return -1 on failure
+getInput :: proc() -> i8 {
+	keyMap: []rl.KeyboardKey = {.X, .ONE, .TWO, .THREE, .Q, .W, .E, .A, .S, .D, .Z, .C, .FOUR, .R, .F, .V }
+	keyPress := rl.GetKeyPressed()
+	for keyPress != .KEY_NULL {
+		for i in 1..<16 {
+			if keyPress == keyMap[i] do return i8(i)
+		}
+		keyPress = rl.GetKeyPressed()
+	}
+	return -1
+}
+
+isKeyDown :: proc(key: u8) -> bool {
+	keyMap: []rl.KeyboardKey = {.X, .ONE, .TWO, .THREE, .Q, .W, .E, .A, .S, .D, .Z, .C, .FOUR, .R, .F, .V }
+	keyCode := keyMap[key]
+	return rl.IsKeyDown(keyCode)
 }
 
 // Return false for failure
