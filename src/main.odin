@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import "core:time"
 import rand "core:math/rand"
 
 import rl "vendor:raylib"
@@ -39,10 +40,6 @@ main :: proc() {
 	//}
 	//fmt.fprintf(memDump, "%x\n", appMem)
 	//os.close(memDump)
-
-	// Execute 700 instructions per second
-	speed := 700
-
 	rl.InitWindow(windowSize.x, windowSize.y, "CHIP-8")
 	rl.SetTargetFPS(60)
 	screenImg := rl.Image{
@@ -54,14 +51,30 @@ main :: proc() {
 	}
 	screenTex := rl.LoadTextureFromImage(screenImg)
 
+	// Execute 700 instructions per second
+	clockSpeed: time.Duration : time.Second / 700
+	timerSpeed: time.Duration : time.Second / 60
+
+	lastTimerTimestamp: time.Duration
+	lastClockTimestamp: time.Duration
+
 	running: bool = true
 	for running && !rl.WindowShouldClose() {
-		consumeInstruction(&chip8)
-		rl.UpdateTexture(screenTex, raw_data(&(chip8.display)))
+		timestamp := time.Duration(time.time_to_unix_nano(time.now()))
+		if timestamp - lastTimerTimestamp > timerSpeed {
+			if chip8.delayTimer > 0 do chip8.delayTimer -= 1
+			if chip8.soundTimer > 0 do chip8.soundTimer -= 1
+			lastTimerTimestamp += timerSpeed
+		}
+		if timestamp - lastClockTimestamp > clockSpeed {
+			consumeInstruction(&chip8)
+			rl.UpdateTexture(screenTex, raw_data(&(chip8.display)))
 
-		rl.BeginDrawing()
-		rl.DrawTextureEx(screenTex, {0, 0}, 0, windowScale, rl.WHITE)
-		rl.EndDrawing()
+			rl.BeginDrawing()
+			rl.DrawTextureEx(screenTex, {0, 0}, 0, windowScale, rl.WHITE)
+			rl.EndDrawing()
+			lastClockTimestamp += clockSpeed
+		}
 	}
 	rl.CloseWindow()
 }
